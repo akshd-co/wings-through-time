@@ -32,34 +32,42 @@
 </svg>
 
 <main id="show" aria-label="Aircraft show">
-  <div class="layer"></div>
-  <div class="layer"></div>
-  <div class="shade"></div>
+  <div id="panel">
+    <section id="caption" aria-live="off">
+      <h1 id="name"></h1>
+      <p id="meta"></p>
+      <p id="fact"></p>
+    </section>
+    <div id="timeline" aria-hidden="true"><div id="ticks"></div><svg id="marker"><use href="#i-plane"/></svg></div>
+  </div>
+
+  <div id="stage">
+    <div class="layer"></div>
+    <div class="layer"></div>
+    <div class="shade"></div>
+    <button id="star" class="round" aria-label="Add to favorites" aria-pressed="false"><svg><use href="#i-star"/></svg></button>
+    <p id="hint" class="pill" hidden><svg><use href="#i-sound"/></svg>Tap for sound</p>
+
+    <div id="seek" role="slider" tabindex="0" aria-label="Move through the video" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" hidden>
+      <span id="now">0:00</span>
+      <div id="track"><div id="played"></div><div id="knob"></div></div>
+      <span id="length">0:00</span>
+    </div>
+
+    <nav id="controls" aria-label="Show controls">
+      <button id="openHangar" class="pill"><svg><use href="#i-grid"/></svg>Hangar</button>
+      <span class="mid">
+        <button id="prev" class="round" aria-label="Previous"><svg><use href="#i-prev"/></svg></button>
+        <button id="toggle" class="round big" aria-label="Pause"><svg><use href="#i-pause"/></svg></button>
+        <button id="next" class="round" aria-label="Next"><svg><use href="#i-next"/></svg></button>
+      </span>
+      <span class="mid">
+        <button id="mute" class="round" aria-label="Turn sounds off"><svg><use href="#i-sound"/></svg></button>
+        <button id="openSettings" class="pill"><svg><use href="#i-gear"/></svg>Settings</button>
+      </span>
+    </nav>
+  </div>
   <p id="message" role="status">Rolling out the first airplane…</p>
-
-  <section id="caption" aria-live="off">
-    <h1 id="name"></h1>
-    <p id="meta"></p>
-    <p id="fact"></p>
-  </section>
-  <button id="star" class="round" aria-label="Add to favorites" aria-pressed="false"><svg><use href="#i-star"/></svg></button>
-
-  <div id="timeline" aria-hidden="true"><div id="ticks"></div><svg id="marker"><use href="#i-plane"/></svg></div>
-
-  <p id="hint" class="pill" hidden><svg><use href="#i-sound"/></svg>Tap for sound</p>
-
-  <nav id="controls" aria-label="Show controls">
-    <button id="openHangar" class="pill"><svg><use href="#i-grid"/></svg>Hangar</button>
-    <span class="mid">
-      <button id="prev" class="round" aria-label="Previous"><svg><use href="#i-prev"/></svg></button>
-      <button id="toggle" class="round big" aria-label="Pause"><svg><use href="#i-pause"/></svg></button>
-      <button id="next" class="round" aria-label="Next"><svg><use href="#i-next"/></svg></button>
-    </span>
-    <span class="mid">
-      <button id="mute" class="round" aria-label="Turn sounds off"><svg><use href="#i-sound"/></svg></button>
-      <button id="openSettings" class="pill"><svg><use href="#i-gear"/></svg>Settings</button>
-    </span>
-  </nav>
 </main>
 
 <dialog id="hangar" aria-labelledby="hangarTitle">

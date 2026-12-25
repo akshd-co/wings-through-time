@@ -19,6 +19,7 @@ To keep a child inside the app, turn on **Guided Access** in the iPad's Settings
 
 - **Swipe** left or right to change aircraft.
 - **Tap** the screen to show or hide the buttons.
+- **Slide** the white knob under a video to move it back or forward. The sound follows.
 - **Star** an aircraft to save it as a favorite.
 - **Sound** starts after the first tap, because iPads block sound until someone touches the screen. The speaker button turns it on or off.
 - **Hangar** shows every aircraft. Pick a time period, or tap one to see it now. **With sound** plays only the videos you can hear.

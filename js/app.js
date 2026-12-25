@@ -2,7 +2,7 @@
    data/aircraft.json holds the words; data/media.json lists the reviewed photos and videos. */
 {
 const $ = id => document.getElementById(id);
-const show = $('show'), layers = [...document.querySelectorAll('.layer')];
+const show = $('show'), stage = $('stage'), layers = [...document.querySelectorAll('.layer')];
 
 const ERAS = [
   ['all', 'All aircraft', 0, 9999],
@@ -146,7 +146,7 @@ function drawMute() {
 }
 function applySound() {
   drawMute();
-  if (settings.sound === 'on') { unlock(); const v = layers[front].querySelector('video'); if (v && !v.paused && !v.ended) soundOn(queue[at], v) }
+  if (settings.sound === 'on') { unlock(); const v = film(); if (v && !v.paused && !v.ended) soundOn(queue[at], v) }
   else { soundOff(.2); hint() }
 }
 
@@ -155,8 +155,8 @@ function applySound() {
 const stay = () => Number(settings.speed) * 1000;
 function schedule(ms) { clearTimeout(timer); if (!paused) timer = setTimeout(() => step(1), ms) }
 
-const needsFit = m => { const r = (m.w / m.h) / (innerWidth / innerHeight); return Math.min(r, 1 / r) < 0.8 };
-addEventListener('resize', () => { if (queue[at]) layers[front].classList.toggle('fit', needsFit(queue[at])) }); // the iPad was turned
+const needsFit = m => { const r = (m.w / m.h) / (stage.clientWidth / stage.clientHeight); return Math.min(r, 1 / r) < 0.8 };
+new ResizeObserver(() => { if (queue[at]) layers[front].classList.toggle('fit', needsFit(queue[at])) }).observe(stage); // the iPad was turned
 
 function play(m) {
   const mine = ++ticket, back = layers[1 - front], a = byId[m.aircraft];
@@ -174,7 +174,7 @@ function play(m) {
     back.classList.add('on'); old.classList.remove('on'); front = 1 - front;
     old.querySelector('video')?.pause();
     setTimeout(() => { if (!old.classList.contains('on')) old.replaceChildren() }, 1300);
-    describe(a); preload();
+    describe(a); preload(); drawSeek();
   };
   const bad = () => {
     if (mine !== ticket) return;
@@ -211,7 +211,7 @@ function describe(a) {
   clearTimeout(swapTimer);
   $('caption').classList.add('swap');
   swapTimer = setTimeout(() => {
-    $('name').textContent = a.name;
+    $('name').replaceChildren(...a.name.split(/( )/).map(w => w.includes('-') ? el('span', {textContent: w}) : w)); // keeps U-2 on one line
     $('meta').textContent = `${a.year} · ${a.country} · ${a.kind}`;
     $('fact').textContent = a.fact;
     $('star').setAttribute('aria-pressed', stars.has(a.id));
@@ -223,11 +223,62 @@ function describe(a) {
 
 function preload() { const n = queue[at + 1]; if (n) new Image().src = n.type === 'photo' ? n.src : n.poster; if (n?.audio && ctx?.state === 'running' && settings.sound === 'on') fetchSound(n) }
 
+/* ---------- the video slider ---------- */
+
+const film = () => layers[front].querySelector('video');
+const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+let held = null, seekFrame = 0; // held: the video under the finger, and the spot it should show
+
+function drawSeek() {
+  cancelAnimationFrame(seekFrame);
+  const v = film(), long = v?.duration;
+  show.classList.toggle('video', !!v);
+  $('seek').hidden = !(long > 0 && isFinite(long));
+  if (!v) return;
+  if (!$('seek').hidden) {
+    const t = held?.v === v ? held.t : v.currentTime, share = Math.min(1, t / long) * 100 + '%';
+    $('played').style.width = $('knob').style.left = share;
+    $('now').textContent = clock(t); $('length').textContent = clock(long);
+    $('seek').setAttribute('aria-valuemax', Math.round(long)); $('seek').setAttribute('aria-valuenow', Math.round(t));
+    $('seek').setAttribute('aria-valuetext', `${Math.round(t)} of ${Math.round(long)} seconds`);
+  }
+  seekFrame = requestAnimationFrame(drawSeek);
+}
+
+function moveTo(v, t) {
+  held.t = Math.max(0, Math.min(v.duration - .1, t)); // just short of the end, so the show doesn't jump ahead mid-drag
+  if (!v.seeking) v.currentTime = held.t;             // one jump at a time keeps the picture following the finger
+}
+function hold() {
+  const v = film(); if (!v || !(v.duration > 0)) return false;
+  held = {v, t: v.currentTime}; clearTimeout(timer); v.pause(); soundOff(.1);
+  v.onseeked = () => { if (held?.v === v && Math.abs(v.currentTime - held.t) > .05) v.currentTime = held.t };
+  $('seek').classList.add('held'); return true;
+}
+function letGo() {
+  if (!held) return;
+  const {v, t} = held; held = null; $('seek').classList.remove('held');
+  if (v !== film()) return;
+  v.currentTime = t;
+  if (!paused) v.play().catch(() => schedule(stay())); // playing brings the sound back at the same spot
+  if (show.classList.contains('awake')) wake();
+}
+const underFinger = e => { const b = $('track').getBoundingClientRect(); moveTo(held.v, (e.clientX - b.left) / b.width * held.v.duration) };
+$('seek').addEventListener('pointerdown', e => { if (held || !hold()) return; clearTimeout(sleepTimer); $('seek').setPointerCapture(e.pointerId); underFinger(e) });
+$('seek').addEventListener('pointermove', e => { if (held) underFinger(e) });
+for (const e of ['pointerup', 'pointercancel', 'lostpointercapture']) $('seek').addEventListener(e, letGo);
+$('seek').addEventListener('keydown', e => {
+  const by = {ArrowRight: 2, ArrowUp: 2, ArrowLeft: -2, ArrowDown: -2}[e.key];
+  if (!by) return;
+  e.preventDefault(); e.stopPropagation();
+  if (hold()) { moveTo(held.v, held.t + by); letGo() }
+});
+
 function setPaused(p) {
   paused = p; show.classList.toggle('paused', p);
   $('toggle').replaceChildren(icon(p ? 'play' : 'pause'));
   $('toggle').setAttribute('aria-label', p ? 'Play' : 'Pause');
-  const v = layers[front].querySelector('video');
+  const v = film();
   if (p) { clearTimeout(timer); v?.pause(); soundOff(.2) }
   else if (v && !v.ended) v.play().catch(() => schedule(stay()));
   else schedule(stay() / 2);
@@ -243,7 +294,7 @@ function wake(on = true) {
   if (on) sleepTimer = setTimeout(() => wake(false), 6000);
 }
 let down = null;
-show.addEventListener('pointerdown', e => { down = e.target.closest('button') ? null : {x: e.clientX, y: e.clientY} });
+show.addEventListener('pointerdown', e => { down = e.target.closest('button, #seek') ? null : {x: e.clientX, y: e.clientY} });
 show.addEventListener('pointerup', e => {
   if (!down) return;
   const dx = e.clientX - down.x, dy = e.clientY - down.y; down = null;
@@ -337,8 +388,8 @@ async function stayAwake() { try { if (!lock && document.visibilityState === 'vi
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return soundOff(.1);
   stayAwake(); if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); hint();
-  const v = layers[front].querySelector('video');
-  if (!paused && queue.length) v && !v.ended ? v.play().catch(() => schedule(stay())) : schedule(stay());
+  const v = film();
+  if (!paused && !held && queue.length) v && !v.ended ? v.play().catch(() => schedule(stay())) : schedule(stay());
 });
 addEventListener('pointerup', stayAwake);
 
