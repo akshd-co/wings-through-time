@@ -1,1 +1,48 @@
-# wings-through-time
+# Wings Through Time
+
+A full-screen picture show of aircraft from 1783 to today, made for a child to watch on an iPad. It rotates photos and short silent videos of 128 aircraft, in the air and on the ground. Each one has its name, year, country and a fun fact.
+
+Every photo and video was looked at before it went in. None shows a crash, a disaster or a sad event, and the facts don't mention any.
+
+## Put it on an iPad
+
+The app needs a web address first (see "Give it a web address" below). Then, on the iPad:
+
+1. Open the address in **Safari**.
+2. Tap the **Share** button, then **Add to Home Screen**, then **Add**.
+3. Open **Wings** from the Home Screen. It fills the whole screen.
+4. Tap the screen, tap **Settings**, then **Save everything**. The show then works without the internet. It uses about 104 MB.
+
+To keep a child inside the app, turn on **Guided Access** in the iPad's Settings, under Accessibility. If the screen goes dark during the show, set **Auto-Lock** to Never in the iPad's Settings, under Display & Brightness.
+
+## Using it
+
+- **Swipe** left or right to change aircraft.
+- **Tap** the screen to show or hide the buttons.
+- **Star** an aircraft to save it as a favorite.
+- **Hangar** shows every aircraft. Pick a time period, or tap one to see it now.
+- **Settings** changes the speed, the order, photos or videos, and whether facts show.
+
+## Give it a web address
+
+The app is plain web files with nothing to build, so any web host works. With GitHub Pages: open the repository's **Settings**, then **Pages**, choose **Deploy from a branch**, pick **main** and **/ (root)**, and tap **Save**. On a free GitHub account the repository must be public.
+
+To try it on a computer, run `python3 -m http.server` in this folder and open `http://localhost:8000`.
+
+## Add an aircraft
+
+1. Add a line to `data/aircraft.json` with its id, name, year, country, kind and fact.
+2. Put the photo in `media/photos` (about 1920 pixels wide) and a small copy in `media/thumbs` (480 by 320). Videos go in `media/videos` as H.264 MP4 files with no sound, plus a still picture for `poster`.
+3. Add a line to `data/media.json` for each photo or video, with its credit, license and source.
+4. Run `python3 tools/check.py`. It finds missing files, missing credits and sad words. It can't see pictures, so look at every new one yourself.
+
+If you change `index.html`, `css`, `js` or `data`, devices pick up the new version the next time they open the app online.
+
+## Where the pictures come from
+
+- **NASA** photos and videos are in the public domain. NASA does not endorse this app.
+- **Smithsonian National Air and Space Museum** photos are from Smithsonian Open Access (CC0).
+
+The app lists the source of every picture under Settings, "Photo and video credits". The collection leans toward American aircraft because these two libraries do. The videos all come from NASA.
+
+The fonts, B612 and Barlow Condensed, use the SIL Open Font License.
