@@ -12,15 +12,17 @@ const ERAS = [
   ['jets', 'Jet age', 1950, 1969],
   ['modern', 'Modern', 1970, 1999],
   ['today', 'New century', 2000, 9999],
+  ['sound', 'With sound'],
   ['stars', 'My favorites'],
 ];
 const OPTIONS = {
   speed: [['6', '6 seconds'], ['10', '10 seconds'], ['20', '20 seconds']],
   media: [['both', 'Photos and videos'], ['photo', 'Photos only'], ['video', 'Videos only']],
   order: [['mix', 'Surprise me'], ['time', 'Oldest to newest']],
+  sound: [['on', 'On'], ['off', 'Off']],
   facts: [['on', 'Show'], ['off', 'Hide']],
 };
-const DEFAULTS = {speed: '10', media: 'both', order: 'mix', facts: 'on', era: 'all'};
+const DEFAULTS = {speed: '10', media: 'both', order: 'mix', sound: 'on', facts: 'on', era: 'all'};
 const LONGEST_VIDEO = 40; // seconds; a stalled video can never stop the show
 
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem('wings-' + k)) ?? d } catch { return d } };
@@ -33,13 +35,13 @@ for (const k in OPTIONS) if (!OPTIONS[k].some(o => o[0] === settings[k])) settin
 if (!ERAS.some(e => e[0] === settings.era)) settings.era = 'all';
 const stars = new Set(load('stars', []));
 
-let craft = [], byId = {}, media = [];
+let craft = [], byId = {}, media = [], loud = new Set(), deck = [];
 let queue = [], at = -1, front = 0, ticket = 0;
 let paused = false, timer = 0, failures = 0, sleepTimer = 0, swapTimer = 0;
 
 /* ---------- choosing what plays ---------- */
 
-const inEra = (a, id) => id === 'stars' ? stars.has(a.id) : ERAS.some(e => e[0] === id && a.year >= e[2] && a.year <= e[3]);
+const inEra = (a, id) => id === 'stars' ? stars.has(a.id) : id === 'sound' ? loud.has(a.id) : ERAS.some(e => e[0] === id && a.year >= e[2] && a.year <= e[3]);
 
 function shuffled(list) {
   const a = [...list];
@@ -48,14 +50,21 @@ function shuffled(list) {
 }
 
 function buildQueue() {
-  let pool = media.filter(m => inEra(byId[m.aircraft], settings.era));
+  let pool = media.filter(m => inEra(byId[m.aircraft], settings.era) && (settings.era !== 'sound' || m.audio));
   const wanted = pool.filter(m => settings.media === 'both' || m.type === settings.media);
   if (wanted.length) pool = wanted;          // an era with no videos shows its photos instead
   if (!pool.length) { settings.era = 'all'; pool = media }
   const last = queue[at]?.aircraft;
   if (settings.order === 'time') pool = [...pool].sort((a, b) => byId[a.aircraft].year - byId[b.aircraft].year);
   else {
-    pool = shuffled(pool);
+    // Photos outnumber videos, so each round takes every video and deals two photos for each from a deck.
+    const videos = shuffled(pool.filter(m => m.type === 'video')), photos = pool.filter(m => m.type === 'photo');
+    if (videos.length > 5 && photos.length > videos.length * 2) {
+      const allowed = new Set(photos), deal = [];
+      deck = deck.filter(m => allowed.has(m));
+      while (deal.length < videos.length * 2) { if (!deck.length) deck = shuffled(photos.filter(m => !deal.includes(m))); deal.push(deck.pop()) }
+      pool = videos.flatMap((v, i) => shuffled([v, deal[i * 2], deal[i * 2 + 1]]));
+    } else pool = shuffled(pool);
     // keep the same aircraft from appearing twice in a row
     for (let i = 0; i < pool.length; i++) {
       const before = i ? pool[i - 1].aircraft : last;
@@ -77,6 +86,72 @@ function step(by) {
   play(queue[at]);
 }
 
+/* ---------- aircraft sounds ---------- */
+
+// Sounds are separate files played over the silent videos. That way the show can always start by itself:
+// browsers block sound until the first touch, but never block a silent video.
+let ctx = null, playing = null, wanted = null;
+const decoded = new Map(); // the last few sounds, ready to play
+
+function unlock() {
+  if (settings.sound !== 'on') return;
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = 'playback'; // iPad: play even in silent mode
+    ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+    ctx.onstatechange = hint;
+    const go = () => { hint(); if (wanted && !playing) soundOn(wanted.m, wanted.v) };
+    if (ctx.state === 'running') go(); else ctx.resume().then(go).catch(() => {});
+  } catch {}
+  hint();
+}
+for (const e of ['touchend', 'click', 'keydown']) addEventListener(e, unlock, true);
+
+function hint() { $('hint').hidden = settings.sound !== 'on' || ctx?.state === 'running' || !loud.size }
+
+function fetchSound(m) {
+  if (!decoded.has(m.audio)) {
+    decoded.set(m.audio, fetch(m.audio).then(r => { if (!r.ok) throw Error(m.audio); return r.arrayBuffer() })
+      .then(b => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no))).catch(() => { decoded.delete(m.audio); return null }));
+    if (decoded.size > 3) decoded.delete(decoded.keys().next().value);
+  }
+  return decoded.get(m.audio);
+}
+
+async function soundOn(m, v) {
+  if (!m.audio) return;
+  wanted = {m, v};
+  if (settings.sound !== 'on' || ctx?.state !== 'running') return;
+  const mine = wanted, buffer = await fetchSound(m);
+  if (!buffer || wanted !== mine || v.paused || v.ended || v.currentTime >= buffer.duration) return;
+  soundOff(.1); wanted = mine;
+  const node = ctx.createBufferSource(), gain = ctx.createGain(), now = ctx.currentTime;
+  node.buffer = buffer; node.connect(gain).connect(ctx.destination);
+  gain.gain.setValueAtTime(0.0001, now); gain.gain.linearRampToValueAtTime(1, now + .3);
+  node.start(now, v.currentTime);
+  playing = {node, gain};
+}
+
+function soundOff(fade = .5) {
+  wanted = null;
+  if (!playing) return;
+  const {node, gain} = playing, now = ctx.currentTime; playing = null;
+  gain.gain.cancelScheduledValues(now); gain.gain.setValueAtTime(gain.gain.value, now); gain.gain.linearRampToValueAtTime(0, now + fade);
+  node.stop(now + fade);
+}
+
+function drawMute() {
+  const on = settings.sound === 'on';
+  $('mute').replaceChildren(icon(on ? 'sound' : 'mute'));
+  $('mute').setAttribute('aria-label', on ? 'Turn sounds off' : 'Turn sounds on');
+}
+function applySound() {
+  drawMute();
+  if (settings.sound === 'on') { unlock(); const v = layers[front].querySelector('video'); if (v && !v.paused && !v.ended) soundOn(queue[at], v) }
+  else { soundOff(.2); hint() }
+}
+
+/* ---------- moving along ---------- */
+
 const stay = () => Number(settings.speed) * 1000;
 function schedule(ms) { clearTimeout(timer); if (!paused) timer = setTimeout(() => step(1), ms) }
 
@@ -85,7 +160,7 @@ addEventListener('resize', () => { if (queue[at]) layers[front].classList.toggle
 
 function play(m) {
   const mine = ++ticket, back = layers[1 - front], a = byId[m.aircraft];
-  back.replaceChildren();
+  back.replaceChildren(); soundOff();
   // Photos close to the screen's shape fill it. Others are shown whole, so no wings get cut off.
   back.className = 'layer ' + m.type + (Math.random() < .5 ? ' alt' : '');
   back.classList.toggle('fit', needsFit(m));
@@ -122,8 +197,9 @@ function play(m) {
     let shown = false;
     const reveal = () => { if (!shown && mine === ticket) { shown = true; good() } };
     v.onended = () => mine === ticket && step(1);
+    v.onwaiting = () => mine === ticket && soundOff(.2);
     v.onerror = bad;
-    v.onplaying = () => { reveal(); if (mine === ticket) schedule(LONGEST_VIDEO * 1000) };
+    v.onplaying = () => { reveal(); if (mine === ticket) { schedule(LONGEST_VIDEO * 1000); soundOn(m, v) } };
     v.src = m.src; back.append(v);
     if (paused) { reveal() }
     else v.play().catch(() => { if (mine === ticket && !v.error) { reveal(); schedule(stay()) } }); // e.g. Low Power Mode: show the still
@@ -145,14 +221,14 @@ function describe(a) {
   }, 350);
 }
 
-function preload() { const n = queue[at + 1]; if (n) new Image().src = n.type === 'photo' ? n.src : n.poster }
+function preload() { const n = queue[at + 1]; if (n) new Image().src = n.type === 'photo' ? n.src : n.poster; if (n?.audio && ctx?.state === 'running' && settings.sound === 'on') fetchSound(n) }
 
 function setPaused(p) {
   paused = p; show.classList.toggle('paused', p);
   $('toggle').replaceChildren(icon(p ? 'play' : 'pause'));
   $('toggle').setAttribute('aria-label', p ? 'Play' : 'Pause');
   const v = layers[front].querySelector('video');
-  if (p) { clearTimeout(timer); v?.pause() }
+  if (p) { clearTimeout(timer); v?.pause(); soundOff(.2) }
   else if (v && !v.ended) v.play().catch(() => schedule(stay()));
   else schedule(stay() / 2);
 }
@@ -177,6 +253,7 @@ show.addEventListener('pointerup', e => {
 show.addEventListener('pointercancel', () => down = null);
 const tap = (id, fn) => $(id).addEventListener('click', () => { if (queue.length) fn(); wake() });
 tap('prev', () => step(-1)); tap('next', () => step(1)); tap('toggle', () => setPaused(!paused));
+tap('mute', () => { settings.sound = settings.sound === 'on' ? 'off' : 'on'; store('settings', settings); applySound(); drawSettings() });
 tap('star', () => {
   const a = byId[queue[at].aircraft];
   stars.has(a.id) ? stars.delete(a.id) : stars.add(a.id);
@@ -210,15 +287,16 @@ function drawHangar() {
   }));
   const list = craft.filter(a => inEra(a, settings.era));
   $('hangarNote').textContent = list.length
-    ? `The show is playing ${list.length === 1 ? 'this 1' : `these ${list.length}`} aircraft. Tap one to see it now.`
+    ? settings.era === 'sound' ? `The show is playing the ${list.length} aircraft you can hear. Tap one to see it now.` : `The show is playing ${list.length === 1 ? 'this 1' : `these ${list.length}`} aircraft. Tap one to see it now.`
     : 'No favorites yet. Tap the star while an aircraft is on screen to park it here.';
   $('grid').replaceChildren(...list.map(a => {
     const first = media.find(m => m.aircraft === a.id);
     const c = el('button', {className: 'card'}, el('img', {src: first.thumb, alt: '', loading: 'lazy'}), el('b', {textContent: a.name}), el('span', {textContent: a.year}));
     if (stars.has(a.id)) c.append(icon('star'));
+    if (loud.has(a.id)) { const i = icon('sound'); i.classList.add('ear'); c.append(i) }
     c.onclick = () => {
       buildQueue();
-      const own = media.filter(m => m.aircraft === a.id);
+      const own = media.filter(m => m.aircraft === a.id).sort((x, y) => !!y.audio - !!x.audio); // the ones you can hear come first
       queue = [...own, ...queue.filter(m => m.aircraft !== a.id)]; at = -1;
       jumped = true; $('hangar').close(); setPaused(false); wake(false); step(1);
     };
@@ -229,12 +307,13 @@ $('openHangar').onclick = () => { drawHangar(); openPanel($('hangar')) };
 $('openSettings').onclick = () => openPanel($('settings'));
 
 const applyFacts = () => show.classList.toggle('plain', settings.facts === 'off');
+const redraw = {}, drawSettings = () => Object.values(redraw).forEach(f => f());
 for (const f of document.querySelectorAll('fieldset')) {
   const key = f.dataset.key, box = el('div', {className: 'opts'});
-  const draw = () => box.replaceChildren(...OPTIONS[key].map(([v, label]) => {
+  const draw = redraw[key] = () => box.replaceChildren(...OPTIONS[key].map(([v, label]) => {
     const b = el('button', {className: 'chip', textContent: label});
     b.setAttribute('aria-pressed', settings[key] === v);
-    b.onclick = () => { settings[key] = v; store('settings', settings); draw(); applyFacts(); if (key === 'media' || key === 'order') buildQueue() };
+    b.onclick = () => { settings[key] = v; store('settings', settings); draw(); applyFacts(); if (key === 'sound') applySound(); if (key === 'media' || key === 'order') buildQueue() };
     return b;
   }));
   draw(); f.append(box);
@@ -246,7 +325,7 @@ function drawCredits() {
     const a = el('a', {href: m.source, textContent: m.title, target: '_blank', rel: 'noopener'});
     const li = el('li', {}, byId[m.aircraft].name + (m.type === 'video' ? ' (video): ' : ': '), a, `, by ${m.credit}. `);
     li.append(m.licenseUrl ? el('a', {href: m.licenseUrl, textContent: m.license, target: '_blank', rel: 'noopener'}) : m.license);
-    li.append(m.type === 'video' ? '. Shortened, resized and silenced.' : '. Resized.');
+    li.append(m.audio ? '. Shortened and resized, with its sound evened out.' : m.type === 'video' ? '. Shortened, resized and silenced.' : '. Resized.');
     return li;
   }));
 }
@@ -256,8 +335,8 @@ function drawCredits() {
 let lock = null;
 async function stayAwake() { try { if (!lock && document.visibilityState === 'visible') { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => lock = null) } } catch {} }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
-  stayAwake();
+  if (document.visibilityState !== 'visible') return soundOff(.1);
+  stayAwake(); if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); hint();
   const v = layers[front].querySelector('video');
   if (!paused && queue.length) v && !v.ended ? v.play().catch(() => schedule(stay())) : schedule(stay());
 });
@@ -266,7 +345,7 @@ addEventListener('pointerup', stayAwake);
 async function offline() {
   if (!('serviceWorker' in navigator) || !('caches' in window) || !location.protocol.startsWith('http')) return;
   try { await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready } catch { return }
-  const files = [...new Set(media.flatMap(m => [m.src, m.thumb, m.poster].filter(Boolean)))];
+  const files = [...new Set(media.flatMap(m => [m.src, m.thumb, m.poster, m.audio].filter(Boolean)))];
   const cache = await caches.open('wings-media');
   const missing = async () => { const have = new Set((await cache.keys()).map(r => r.url)); return files.filter(f => !have.has(new URL(f, location).href)) };
   const done = () => { $('offlineText').textContent = 'Everything is saved. The show works without the internet.'; $('save').hidden = $('saveBar').hidden = true };
@@ -292,9 +371,10 @@ async function offline() {
     const [a, m] = await Promise.all([get('data/aircraft.json'), get('data/media.json')]);
     byId = Object.fromEntries(a.map(x => [x.id, x]));
     media = m.filter(x => byId[x.aircraft]);
+    loud = new Set(media.filter(x => x.audio).map(x => x.aircraft));
     craft = a.filter(x => media.some(y => y.aircraft === x.id)).sort((x, y) => x.year - y.year);
   } catch { $('message').textContent = 'The show could not start. Check the internet connection, then open it again.'; return }
   if (!media.length) { $('message').textContent = 'There are no photos in the show yet.'; return }
-  buildQueue(); step(1); drawCredits(); stayAwake(); offline();
+  buildQueue(); step(1); drawMute(); hint(); drawCredits(); stayAwake(); offline();
 })();
 }

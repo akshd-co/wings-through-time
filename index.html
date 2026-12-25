@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Wings Through Time</title>
-<meta name="claude:search" content="A full-screen aircraft picture show for an iPad. It rotates photos and short silent videos of airplanes, helicopters, balloons and airships from 1783 to today, each with its name, year and a fun fact. Swipe to change aircraft, tap for controls, star favorites and browse them all in the Hangar.">
+<meta name="claude:search" content="A full-screen aircraft picture show for an iPad. It rotates photos and short videos with real engine sounds of airplanes, helicopters, balloons and airships from 1783 to today, each with its name, year and a fun fact. Swipe to change aircraft, tap for controls, star favorites and browse them all in the Hangar.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="description" content="A full-screen show of the world's aircraft, from 1783 to today.">
 <meta name="theme-color" content="#0b2a45">
@@ -25,6 +25,8 @@
   <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.700l5.900-.8z"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500zM16 9.500l5 5M21 9.500l-5 5"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
   <symbol id="i-plane" viewBox="0 0 24 24"><path d="M22 12c0-1-1.200-1.600-3-1.600h-4.200L9.500 3H7.300l2.500 7.400H5.500L3.600 8H2l1.100 4L2 16h1.600l1.900-2.400h4.300L7.300 21h2.200l5.300-7.400H19c1.800 0 3-.6 3-1.600z"/></symbol>
 </svg>
@@ -44,6 +46,8 @@
 
   <div id="timeline" aria-hidden="true"><div id="ticks"></div><svg id="marker"><use href="#i-plane"/></svg></div>
 
+  <p id="hint" class="pill" hidden><svg><use href="#i-sound"/></svg>Tap for sound</p>
+
   <nav id="controls" aria-label="Show controls">
     <button id="openHangar" class="pill"><svg><use href="#i-grid"/></svg>Hangar</button>
     <span class="mid">
@@ -51,7 +55,10 @@
       <button id="toggle" class="round big" aria-label="Pause"><svg><use href="#i-pause"/></svg></button>
       <button id="next" class="round" aria-label="Next"><svg><use href="#i-next"/></svg></button>
     </span>
-    <button id="openSettings" class="pill"><svg><use href="#i-gear"/></svg>Settings</button>
+    <span class="mid">
+      <button id="mute" class="round" aria-label="Turn sounds off"><svg><use href="#i-sound"/></svg></button>
+      <button id="openSettings" class="pill"><svg><use href="#i-gear"/></svg>Settings</button>
+    </span>
   </nav>
 </main>
 
@@ -68,6 +75,7 @@
     <fieldset data-key="speed"><legend>How long each photo stays</legend></fieldset>
     <fieldset data-key="media"><legend>What to show</legend></fieldset>
     <fieldset data-key="order"><legend>Order</legend></fieldset>
+    <fieldset data-key="sound"><legend>Aircraft sounds</legend></fieldset>
     <fieldset data-key="facts"><legend>Names and fun facts</legend></fieldset>
     <section id="offline" hidden>
       <h3>Play without the internet</h3>

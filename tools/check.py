@@ -34,11 +34,11 @@ used = set()
 for m in media:
     if m["aircraft"] not in ids:
         problems.append(f"{m['src']}: unknown aircraft {m['aircraft']}")
-    for key in ("src", "thumb") + (("poster",) if m["type"] == "video" else ()):
+    for key in ("src", "thumb") + (("poster",) if m["type"] == "video" else ()) + (("audio",) if "audio" in m else ()):
         used.add(m[key])
         if not (ROOT / m[key]).is_file():
             problems.append(f"{m[key]}: file is missing")
-    if (ROOT / m["src"]).is_file() and (ROOT / m["src"]).stat().st_size != m["bytes"]:
+    if (ROOT / m["src"]).is_file() and sum((ROOT / m[k]).stat().st_size for k in ("src", "audio") if k in m) != m["bytes"]:
         problems.append(f"{m['src']}: size does not match media.json")
     if m["license"] not in LICENSES or not m["credit"] or not m["source"].startswith("http"):
         problems.append(f"{m['src']}: check the license, credit and source")
@@ -49,6 +49,7 @@ for f in (ROOT / "media").rglob("*.*"):
         problems.append(f"{f.relative_to(ROOT)}: not listed in media.json")
 
 videos = sum(m["type"] == "video" for m in media)
-print(f"{len(craft)} aircraft, {len(media) - videos} photos, {videos} videos, {sum(m['bytes'] for m in media) / 1e6:.0f} MB")
+sounds = sum("audio" in m for m in media)
+print(f"{len(craft)} aircraft, {len(media) - videos} photos, {videos} videos ({sounds} with sound), {sum(m['bytes'] for m in media) / 1e6:.0f} MB")
 print("\n".join(problems) or "Everything checks out.")
 sys.exit(bool(problems))
