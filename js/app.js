@@ -2,7 +2,7 @@
    data/aircraft.json holds the words; data/media.json lists the reviewed photos and videos. */
 {
 const $ = id => document.getElementById(id);
-const show = $('show'), stage = $('stage'), layers = [...document.querySelectorAll('.layer')];
+const show = $('show'), stage = $('stage');
 
 const ERAS = [
   ['all', 'All aircraft', 0, 9999],
@@ -23,6 +23,7 @@ const OPTIONS = {
   facts: [['on', 'Show'], ['off', 'Hide']],
 };
 const DEFAULTS = {speed: '10', media: 'both', order: 'mix', sound: 'on', facts: 'on', era: 'all'};
+const FADE = 1.4; // seconds for one picture to melt into the next; css/app.css uses the same time
 const LONGEST_VIDEO = 40; // seconds; a stalled video can never stop the show
 
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem('wings-' + k)) ?? d } catch { return d } };
@@ -36,7 +37,7 @@ if (!ERAS.some(e => e[0] === settings.era)) settings.era = 'all';
 const stars = new Set(load('stars', []));
 
 let craft = [], byId = {}, media = [], loud = new Set(), deck = [];
-let queue = [], at = -1, front = 0, ticket = 0;
+let queue = [], at = -1, current = null, ticket = 0, tickets = 0; // current: the layer on screen, and what it shows
 let paused = false, timer = 0, failures = 0, sleepTimer = 0, swapTimer = 0;
 
 /* ---------- choosing what plays ---------- */
@@ -126,7 +127,7 @@ async function soundOn(m, v) {
   soundOff(.1); wanted = mine;
   const node = ctx.createBufferSource(), gain = ctx.createGain(), now = ctx.currentTime;
   node.buffer = buffer; node.connect(gain).connect(ctx.destination);
-  gain.gain.setValueAtTime(0.0001, now); gain.gain.linearRampToValueAtTime(1, now + .3);
+  gain.gain.setValueAtTime(0.0001, now); gain.gain.linearRampToValueAtTime(1, now + (v.currentTime < 1 ? FADE : .3));
   node.start(now, v.currentTime);
   playing = {node, gain};
 }
@@ -146,7 +147,7 @@ function drawMute() {
 }
 function applySound() {
   drawMute();
-  if (settings.sound === 'on') { unlock(); const v = film(); if (v && !v.paused && !v.ended) soundOn(queue[at], v) }
+  if (settings.sound === 'on') { unlock(); const v = film(); if (v && !v.paused && !v.ended) soundOn(current.m, v) }
   else { soundOff(.2); hint() }
 }
 
@@ -156,25 +157,43 @@ const stay = () => Number(settings.speed) * 1000;
 function schedule(ms) { clearTimeout(timer); if (!paused) timer = setTimeout(() => step(1), ms) }
 
 const needsFit = m => { const r = (m.w / m.h) / (stage.clientWidth / stage.clientHeight); return Math.min(r, 1 / r) < 0.8 };
-new ResizeObserver(() => { if (queue[at]) layers[front].classList.toggle('fit', needsFit(queue[at])) }).observe(stage); // the iPad was turned
+new ResizeObserver(() => { if (current) current.layer.classList.toggle('fit', needsFit(current.m)) }).observe(stage); // the iPad was turned
+
+// Every picture gets its own layer. It gets ready unseen, then fades in on top of the old one, which stays
+// solid (and keeps moving, if it is a video) until it is fully covered. So nothing goes dark in between.
+function drop(layer) {
+  const v = layer.querySelector('video');
+  layer.remove();
+  if (v) { v.pause(); v.removeAttribute('src'); v.load() } // iPads can only hold a few videos at once
+}
+const dropWaiting = () => stage.querySelectorAll('.layer:not(.on)').forEach(drop);
+
+// Someone paused, or took hold of the slider, just before a change: stay with the current picture.
+function stayHere() {
+  if (!current || current.ticket === ticket) return;
+  clearTimeout(timer); dropWaiting(); ticket = current.ticket; at = queue.indexOf(current.m);
+}
 
 function play(m) {
-  const mine = ++ticket, back = layers[1 - front], a = byId[m.aircraft];
-  back.replaceChildren(); soundOff();
+  dropWaiting(); soundOff(FADE);
+  const mine = ticket = ++tickets, a = byId[m.aircraft], thumb = el('img', {className: 'back', src: m.thumb, alt: ''});
   // Photos close to the screen's shape fill it. Others are shown whole, so no wings get cut off.
-  back.className = 'layer ' + m.type + (Math.random() < .5 ? ' alt' : '');
-  back.classList.toggle('fit', needsFit(m));
-  back.style.setProperty('--stay', stay() + 1500 + 'ms');
-  back.append(el('img', {className: 'back', src: m.thumb, alt: ''}));
+  const layer = el('div', {className: 'layer ' + m.type + (Math.random() < .5 ? ' alt' : '')}, thumb);
+  layer.classList.toggle('fit', needsFit(m));
+  layer.style.setProperty('--stay', stay() + FADE * 2000 + 'ms');
+  document.querySelector('.shade').before(layer);
+
+  const ready = img => img.decode().catch(() => { if (!img.naturalWidth) throw Error(img.src) });
+  const backdrop = ready(thumb).catch(() => {});
 
   const good = () => {
     if (mine !== ticket) return;
     failures = 0; $('message').textContent = '';
-    const old = layers[front];
-    back.classList.add('on'); old.classList.remove('on'); front = 1 - front;
-    old.querySelector('video')?.pause();
-    setTimeout(() => { if (!old.classList.contains('on')) old.replaceChildren() }, 1300);
-    describe(a); preload(); drawSeek();
+    current = {layer, m, ticket: mine};
+    layer.offsetWidth; layer.classList.add('on'); // reading the size first makes the fade start from clear
+    setTimeout(() => { while (layer.isConnected && layer.previousElementSibling?.classList.contains('layer')) drop(layer.previousElementSibling) }, FADE * 1000 + 100);
+    const pile = stage.querySelectorAll('.layer.on'); if (pile.length > 4) drop(pile[0]); // quick swiping
+    describe(a); preload(); seekRest = performance.now() + FADE * 500; drawSeek();
   };
   const bad = () => {
     if (mine !== ticket) return;
@@ -183,25 +202,32 @@ function play(m) {
       $('message').textContent = 'The pictures are not loading. Check the internet connection. Trying again soon.';
       return schedule(15000);
     }
-    timer = setTimeout(() => step(1), 400);
+    clearTimeout(timer); timer = setTimeout(() => step(1), 400);
   };
 
   if (m.type === 'photo') {
-    const img = el('img', {className: 'main', alt: a.name, draggable: false});
-    img.onload = () => { if (mine !== ticket) return; good(); schedule(stay()) };
-    img.onerror = bad;
-    img.src = m.src; back.append(img);
+    const img = el('img', {className: 'main', alt: a.name, draggable: false, src: m.src});
+    layer.append(img);
+    Promise.all([ready(img), backdrop]).then(() => { if (mine !== ticket) return; good(); schedule(stay() + FADE * 1000) }, bad);
   } else {
     const v = el('video', {className: 'main', muted: true, playsInline: true, preload: 'auto', poster: m.poster});
     v.setAttribute('muted', ''); v.setAttribute('playsinline', '');
     let shown = false;
     const reveal = () => { if (!shown && mine === ticket) { shown = true; good() } };
+    // Move on shortly before the end, so the video is still moving while it fades.
+    v.ontimeupdate = () => { if (mine === ticket && shown && !paused && !held && !v.paused && v.duration - v.currentTime < FADE + .3) step(1) };
     v.onended = () => mine === ticket && step(1);
     v.onwaiting = () => mine === ticket && soundOff(.2);
     v.onerror = bad;
-    v.onplaying = () => { reveal(); if (mine === ticket) { schedule(LONGEST_VIDEO * 1000); soundOn(m, v) } };
-    v.src = m.src; back.append(v);
-    if (paused) { reveal() }
+    v.onplaying = () => {
+      if (mine !== ticket) return;
+      schedule(LONGEST_VIDEO * 1000); soundOn(m, v);
+      if (shown) return;
+      v.requestVideoFrameCallback?.(() => backdrop.then(reveal)); // wait for a real moving picture
+      setTimeout(reveal, v.requestVideoFrameCallback ? 400 : 60);
+    };
+    v.src = m.src; layer.append(v);
+    if (paused) { const still = el('img', {src: m.poster}); Promise.all([ready(still), backdrop]).then(reveal, reveal) }
     else v.play().catch(() => { if (mine === ticket && !v.error) { reveal(); schedule(stay()) } }); // e.g. Low Power Mode: show the still
     timer = setTimeout(() => mine === ticket && !shown && bad(), 12000);
   }
@@ -218,24 +244,30 @@ function describe(a) {
     $('star').setAttribute('aria-label', stars.has(a.id) ? 'Remove from favorites' : 'Add to favorites');
     $('marker').style.left = place(a.year) + '%';
     $('caption').classList.remove('swap');
-  }, 350);
+  }, FADE * 500);
 }
 
-function preload() { const n = queue[at + 1]; if (n) new Image().src = n.type === 'photo' ? n.src : n.poster; if (n?.audio && ctx?.state === 'running' && settings.sound === 'on') fetchSound(n) }
+function preload() {
+  const n = queue[at + 1]; if (!n) return;
+  new Image().src = n.thumb; new Image().src = n.type === 'photo' ? n.src : n.poster;
+  if (n.type === 'video') fetch(n.src).then(r => r.blob()).catch(() => {}); // iPads don't load videos early by themselves
+  if (n.audio && ctx?.state === 'running' && settings.sound === 'on') fetchSound(n);
+}
 
 /* ---------- the video slider ---------- */
 
-const film = () => layers[front].querySelector('video');
+const film = () => current?.layer.querySelector('video');
 const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
-let held = null, seekFrame = 0; // held: the video under the finger, and the spot it should show
+let held = null, seekFrame = 0, seekRest = 0; // held: the video under the finger, and the spot it should show
 
 function drawSeek() {
   cancelAnimationFrame(seekFrame);
   const v = film(), long = v?.duration;
   show.classList.toggle('video', !!v);
-  $('seek').hidden = !(long > 0 && isFinite(long));
+  const off = !(long > 0 && isFinite(long)) || performance.now() < seekRest; // fades away while the picture changes
+  $('seek').classList.toggle('off', off);
   if (!v) return;
-  if (!$('seek').hidden) {
+  if (!off) {
     const t = held?.v === v ? held.t : v.currentTime, share = Math.min(1, t / long) * 100 + '%';
     $('played').style.width = $('knob').style.left = share;
     $('now').textContent = clock(t); $('length').textContent = clock(long);
@@ -250,6 +282,7 @@ function moveTo(v, t) {
   if (!v.seeking) v.currentTime = held.t;             // one jump at a time keeps the picture following the finger
 }
 function hold() {
+  stayHere();
   const v = film(); if (!v || !(v.duration > 0)) return false;
   held = {v, t: v.currentTime}; clearTimeout(timer); v.pause(); soundOff(.1);
   v.onseeked = () => { if (held?.v === v && Math.abs(v.currentTime - held.t) > .05) v.currentTime = held.t };
@@ -278,8 +311,9 @@ function setPaused(p) {
   paused = p; show.classList.toggle('paused', p);
   $('toggle').replaceChildren(icon(p ? 'play' : 'pause'));
   $('toggle').setAttribute('aria-label', p ? 'Play' : 'Pause');
+  if (p) stayHere();
   const v = film();
-  if (p) { clearTimeout(timer); v?.pause(); soundOff(.2) }
+  if (p) { clearTimeout(timer); stage.querySelectorAll('video').forEach(x => x.pause()); soundOff(.2) }
   else if (v && !v.ended) v.play().catch(() => schedule(stay()));
   else schedule(stay() / 2);
 }

@@ -42,13 +42,11 @@
   </div>
 
   <div id="stage">
-    <div class="layer"></div>
-    <div class="layer"></div>
     <div class="shade"></div>
     <button id="star" class="round" aria-label="Add to favorites" aria-pressed="false"><svg><use href="#i-star"/></svg></button>
     <p id="hint" class="pill" hidden><svg><use href="#i-sound"/></svg>Tap for sound</p>
 
-    <div id="seek" role="slider" tabindex="0" aria-label="Move through the video" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" hidden>
+    <div id="seek" role="slider" tabindex="0" aria-label="Move through the video" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" class="off">
       <span id="now">0:00</span>
       <div id="track"><div id="played"></div><div id="knob"></div></div>
       <span id="length">0:00</span>
