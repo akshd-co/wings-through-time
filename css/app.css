@@ -19,6 +19,8 @@ svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:2.4;stroke
 
 /* Words on the left, picture on the right. Upright, the words sit under the picture. */
 #show{position:fixed;inset:0;display:grid;grid-template:"panel stage" 100% / clamp(230px,29vw,400px) 1fr;overflow:hidden;color:var(--white);touch-action:none}
+#panel,#stage{transition:opacity .6s}
+.leaving #panel,.leaving #stage{opacity:0}
 #panel{grid-area:panel;display:flex;flex-direction:column;justify-content:space-between;gap:24px;padding:calc(var(--t) + 16px) 24px var(--b) var(--l)}
 #stage{grid-area:stage;position:relative;overflow:hidden;--sl:24px;--sr:var(--r);--st:var(--t);--sb:var(--b)}
 .plain #panel{display:none}

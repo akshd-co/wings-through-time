@@ -81,6 +81,7 @@ function buildQueue() {
 
 function step(by) {
   clearTimeout(timer);
+  if (by === 1 && goodTimeToUpdate()) return update();
   at += by;
   if (at >= queue.length) { buildQueue(); at = 0 }
   if (at < 0) at = queue.length - 1;
@@ -421,6 +422,7 @@ let lock = null;
 async function stayAwake() { try { if (!lock && document.visibilityState === 'visible') { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => lock = null) } } catch {} }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return soundOff(.1);
+  returned = Date.now(); lookForUpdate();
   stayAwake(); if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); hint();
   const v = film();
   if (!paused && !held && queue.length) v && !v.ended ? v.play().catch(() => schedule(stay())) : schedule(stay());
@@ -433,7 +435,7 @@ async function offline() {
   const files = [...new Set(media.flatMap(m => [m.src, m.thumb, m.poster, m.audio].filter(Boolean)))];
   const cache = await caches.open('wings-media');
   const missing = async () => { const have = new Set((await cache.keys()).map(r => r.url)); return files.filter(f => !have.has(new URL(f, location).href)) };
-  const done = () => { $('offlineText').textContent = 'Everything is saved. The show works without the internet.'; $('save').hidden = $('saveBar').hidden = true };
+  const done = () => { store('saved', true); $('offlineText').textContent = 'Everything is saved. The show works without the internet.'; $('save').hidden = $('saveBar').hidden = true };
   $('offline').hidden = false;
   if (!(await missing()).length) return done();
   const mb = Math.round(media.reduce((s, m) => s + (m.bytes || 0), 0) / 1e6);
@@ -448,7 +450,73 @@ async function offline() {
     $('save').disabled = false; $('save').textContent = 'Try again';
     $('offlineText').textContent = `${lost} files did not save. Check the Wi-Fi and the free space on this device.`;
   };
+  if (load('saved', false)) $('save').onclick(); // this device keeps everything, so fetch what an update added
 }
+
+/* ---------- updates ---------- */
+
+// The app looks for a new version now and then, and reloads itself between two pictures.
+// Sound needs a new tap after a reload, so while sound is on it waits for a quiet moment.
+let running = '', newest = '', touched = 0, returned = 0, looking = false;
+for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => touched = Date.now(), true);
+const PARTS = [location.pathname, 'css/app.css', 'js/app.js', 'data/aircraft.json', 'data/media.json'];
+
+async function fingerprint(get) {
+  const texts = await Promise.all(PARTS.map(async f => { const r = await get(f); if (!r?.ok) throw Error(f); return r.text() }));
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(texts.join('\0')));
+  return [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+const online = () => fingerprint(f => fetch(f, {cache: 'no-store'}));
+
+async function lookForUpdate() {
+  if (!running || looking || newest) return;
+  looking = true;
+  try {
+    const found = await online();
+    if (found !== running && found !== sessionStorage.getItem('wings-tried')) {
+      // Look twice, in case the new version is still being put online.
+      await new Promise(ok => setTimeout(ok, 20000));
+      if (await online() === found) newest = found;
+    }
+  } catch {} // no internet: try again later
+  looking = false;
+}
+
+function goodTimeToUpdate() {
+  if (!newest || paused || Date.now() - touched < 30000) return false;
+  const hour = new Date().getHours();
+  return ctx?.state !== 'running' || settings.sound !== 'on' || (hour >= 2 && hour < 5)
+    || (returned > touched && Date.now() - returned < 120000);
+}
+
+function update() {
+  if (show.classList.contains('leaving')) return;
+  try {
+    sessionStorage.setItem('wings-tried', newest); // never reload twice for the same version
+    sessionStorage.setItem('wings-next', queue[at + 1]?.src || '');
+  } catch { newest = ''; return step(1) }
+  soundOff(); show.classList.add('leaving');
+  setTimeout(() => location.reload(), 700);
+}
+
+function carryOn() { // after an update, go on with the picture that was next
+  let src; try { src = sessionStorage.getItem('wings-next'); sessionStorage.removeItem('wings-next') } catch {}
+  const i = src ? queue.findIndex(m => m.src === src) : -1;
+  if (i < 0) return;
+  if (settings.order === 'time') at = i - 1; else queue.unshift(...queue.splice(i, 1));
+}
+
+async function watchForUpdates() {
+  if (!('serviceWorker' in navigator) || !('caches' in window) || !crypto.subtle) return;
+  const worker = await navigator.serviceWorker.ready, shell = await caches.open('wings-shell');
+  await new Promise(ok => setTimeout(ok, 5000)); // let the saved copy of this version settle
+  running = await fingerprint(f => shell.match(f)).catch(online).catch(() => '');
+  const date = Date.parse((await shell.match('js/app.js'))?.headers.get('last-modified'));
+  if (date) $('version').textContent = `The app updates itself when it is online. This version is from ${new Date(date).toLocaleDateString(undefined, {day: 'numeric', month: 'long', year: 'numeric'})}.`;
+  lookForUpdate();
+  setInterval(() => { lookForUpdate(); worker.update().catch(() => {}) }, 10 * 60000);
+}
+addEventListener('online', lookForUpdate);
 
 (async () => {
   try {
@@ -460,6 +528,6 @@ async function offline() {
     craft = a.filter(x => media.some(y => y.aircraft === x.id)).sort((x, y) => x.year - y.year);
   } catch { $('message').textContent = 'The show could not start. Check the internet connection, then open it again.'; return }
   if (!media.length) { $('message').textContent = 'There are no photos in the show yet.'; return }
-  buildQueue(); step(1); drawMute(); hint(); drawCredits(); stayAwake(); offline();
+  buildQueue(); carryOn(); step(1); drawMute(); hint(); drawCredits(); stayAwake(); offline(); watchForUpdates();
 })();
 }

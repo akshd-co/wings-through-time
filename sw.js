@@ -5,7 +5,7 @@ const FILES = ['./', 'index.html', 'css/app.css', 'js/app.js', 'data/aircraft.js
   'icons/icon-180.png', 'icons/icon-192.png', 'fonts/b612-latin-400-normal.woff2', 'fonts/b612-latin-700-normal.woff2',
   'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2'];
 
-self.addEventListener('install', e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
+self.addEventListener('install', e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'no-cache'})))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
 // iPads ask for video in pieces, and refuse a saved copy that ignores the request.
@@ -29,7 +29,8 @@ async function fromMedia(req) {
 }
 async function fromShell(req) {
   const cache = await caches.open(SHELL);
-  try { const res = await fetch(req); if (res.ok) cache.put(req, res.clone()).catch(() => {}); return res }
+  // no-cache: always ask the website, so an update shows the next time the app opens
+  try { const res = await fetch(new Request(req, {cache: 'no-cache'})); if (res.ok) cache.put(req, res.clone()).catch(() => {}); return res }
   catch { return (await cache.match(req, {ignoreSearch: true})) || (req.mode === 'navigate' && await cache.match('index.html')) || Response.error() }
 }
 self.addEventListener('fetch', e => {

@@ -38,7 +38,7 @@ To try it on a computer, run `python3 -m http.server` in this folder and open `h
 3. Add a line to `data/media.json` for each photo or video, with its credit, license and source.
 4. Run `python3 tools/check.py`. It finds missing files, missing credits and sad words. It can't see pictures, so look at every new one yourself.
 
-If you change `index.html`, `css`, `js` or `data`, devices pick up the new version the next time they open the app online.
+If you change `index.html`, `css`, `js` or `data`, devices pick up the new version by themselves. The app looks every 10 minutes while it is online, and reloads between two pictures. If sound is playing, it waits until the app is reopened, or until the early morning, because iPads need a new tap for sound after a reload. A device that saved everything also saves new photos, videos and sounds by itself.
 
 ## Where the pictures come from
 
